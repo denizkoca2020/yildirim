@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Yıldırım</title>
+<style>
+  html, body {
+    margin: 0; padding: 0; height: 100%; overflow: hidden;
+    background: #1b2a4a; touch-action: none;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+    font-family: -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  .btn {
+    position: fixed; bottom: 24px; width: 96px; height: 96px; border-radius: 50%;
+    background: rgba(255,255,255,0.28); border: 3px solid rgba(255,255,255,0.7);
+    color: white; font-size: 44px; display: flex; align-items: center; justify-content: center;
+    touch-action: none;
+  }
+  .btn.on { background: rgba(255,220,60,0.6); }
+  #left { left: 24px; }
+  #right { left: 136px; }
+  #jump { right: 24px; width: 112px; height: 112px; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div class="btn" id="left">◀</div>
+<div class="btn" id="right">▶</div>
+<div class="btn" id="jump">⬆</div>
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+let W = 0, H = 0, DPR = 1;
+function resize() {
+  DPR = window.devicePixelRatio || 1;
+  W = window.innerWidth; H = window.innerHeight;
+  canvas.width = W * DPR; canvas.height = H * DPR;
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+}
+window.addEventListener('resize', resize);
+resize();
+
+// ---- Dünya ----
+const WORLD_W = 6000;
+const GROUND = 120;            // zeminin ekranın altından yüksekliği
+const groundY = () => H - GROUND;
+
+// platformlar: x, zeminden yükseklik, genişlik
+const platforms = [
+  [500, 140, 220], [850, 240, 180], [1250, 160, 260], [1700, 280, 200],
+  [2100, 180, 240], [2500, 320, 160], [2850, 200, 300], [3350, 150, 200],
+  [3700, 260, 220], [4100, 360, 180], [4500, 220, 260], [5000, 160, 240],
+  [5400, 280, 200]
+];
+
+// toplanacak şimşekler
+const bolts = [];
+function makeBolts() {
+  bolts.length = 0;
+  for (let x = 300; x < WORLD_W - 200; x += 260) bolts.push({ x, h: 60, got: false });
+  for (const p of platforms) bolts.push({ x: p[0] + p[2] / 2, h: p[1] + 60, got: false });
+}
+makeBolts();
+
+const clouds = [];
+for (let i = 0; i < 40; i++) clouds.push({ x: Math.random() * WORLD_W, y: 40 + Math.random() * 180, s: 0.6 + Math.random() * 0.8 });
+
+// ---- Kahraman ----
+const hero = { x: 100, y: 0, vx: 0, vy: 0, w: 50, h: 60, onGround: false, face: 1 };
+let score = 0;
+let cameraX = 0;
+let t = 0;
+
+// ---- Kontroller ----
+const keys = { left: false, right: false, jump: false };
+function bindBtn(id, key) {
+  const el = document.getElementById(id);
+  const on = e => { e.preventDefault(); keys[key] = true; el.classList.add('on'); };
+  const off = e => { e.preventDefault(); keys[key] = false; el.classList.remove('on'); };
+  el.addEventListener('touchstart', on, { passive: false });
+  el.addEventListener('touchend', off, { passive: false });
+  el.addEventListener('touchcancel', off, { passive: false });
+  el.addEventListener('mousedown', on);
+  el.addEventListener('mouseup', off);
+  el.addEventListener('mouseleave', off);
+}
+bindBtn('left', 'left'); bindBtn('right', 'right'); bindBtn('jump', 'jump');
+window.addEventListener('keydown', e => {
+  if (e.key === 'ArrowLeft') keys.left = true;
+  if (e.key === 'ArrowRight') keys.right = true;
+  if (e.key === 'ArrowUp' || e.key === ' ') keys.jump = true;
+});
+window.addEventListener('keyup', e => {
+  if (e.key === 'ArrowLeft') keys.left = false;
+  if (e.key === 'ArrowRight') keys.right = false;
+  if (e.key === 'ArrowUp' || e.key === ' ') keys.jump = false;
+});
+document.addEventListener('gesturestart', e => e.preventDefault());
+
+// ---- Fizik ----
+function update(dt) {
+  const SPEED = 380, JUMP = 820, GRAV = 2000;
+  hero.vx = 0;
+  if (keys.left) { hero.vx = -SPEED; hero.face = -1; }
+  if (keys.right) { hero.vx = SPEED; hero.face = 1; }
+  if (keys.jump && hero.onGround) { hero.vy = -JUMP; hero.onGround = false; }
+  hero.vy += GRAV * dt;
+
+  const prevBottom = hero.y + hero.h;
+  hero.x += hero.vx * dt;
+  hero.y += hero.vy * dt;
+  hero.x = Math.max(0, Math.min(WORLD_W - hero.w, hero.x));
+
+  hero.onGround = false;
+  // zemin
+  if (hero.y + hero.h >= groundY()) { hero.y = groundY() - hero.h; hero.vy = 0; hero.onGround = true; }
+  // platformlar (sadece yukarıdan basılır)
+  for (const [px, ph, pw] of platforms) {
+    const top = groundY() - ph;
+    if (hero.vy >= 0 && prevBottom <= top + 1 && hero.y + hero.h >= top &&
+        hero.x + hero.w > px && hero.x < px + pw) {
+      hero.y = top - hero.h; hero.vy = 0; hero.onGround = true;
+    }
+  }
+  // şimşek toplama
+  for (const b of bolts) {
+    if (b.got) continue;
+    const by = groundY() - b.h;
+    if (Math.abs(hero.x + hero.w / 2 - b.x) < 40 && Math.abs(hero.y + hero.h / 2 - by) < 50) {
+      b.got = true; score++;
+    }
+  }
+  // kamera kahramanı takip eder
+  const target = hero.x + hero.w / 2 - W / 2;
+  cameraX += (target - cameraX) * Math.min(1, dt * 8);
+  cameraX = Math.max(0, Math.min(WORLD_W - W, cameraX));
+}
+
+// ---- Çizim ----
+function drawBolt(x, y, s) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
+  ctx.beginPath();
+  ctx.moveTo(4, -22); ctx.lineTo(-10, 2); ctx.lineTo(0, 2);
+  ctx.lineTo(-4, 22); ctx.lineTo(12, -4); ctx.lineTo(2, -4); ctx.closePath();
+  ctx.fillStyle = '#ffd93b'; ctx.fill();
+  ctx.lineWidth = 2.5; ctx.strokeStyle = '#e08a00'; ctx.stroke();
+  ctx.restore();
+}
+
+function drawHero() {
+  const x = hero.x - cameraX, y = hero.y;
+  const run = hero.onGround && hero.vx !== 0 ? Math.sin(t * 18) * 6 : 0;
+  ctx.save();
+  ctx.translate(x + hero.w / 2, y + hero.h / 2);
+  ctx.scale(hero.face, 1);
+  // bacaklar
+  ctx.fillStyle = '#2c3e8f';
+  ctx.fillRect(-14 + run * 0.5, 18, 10, 14);
+  ctx.fillRect(4 - run * 0.5, 18, 10, 14);
+  // gövde
+  ctx.fillStyle = '#3b5bdb';
+  ctx.beginPath(); ctx.roundRect(-22, -30, 44, 52, 14); ctx.fill();
+  // göğüste şimşek
+  drawBolt(0, 2, 0.6);
+  // yüz
+  ctx.fillStyle = 'white';
+  ctx.beginPath(); ctx.arc(9, -16, 6, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#111';
+  ctx.beginPath(); ctx.arc(11, -16, 3, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+
+function draw() {
+  // gökyüzü
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#5aa9ff'); g.addColorStop(1, '#c9e8ff');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+
+  // uzak dağlar (yavaş kayar)
+  ctx.fillStyle = '#8fb3d9';
+  for (let i = -1; i < WORLD_W / 400 + 2; i++) {
+    const mx = i * 400 - cameraX * 0.3;
+    ctx.beginPath(); ctx.moveTo(mx, groundY()); ctx.lineTo(mx + 200, groundY() - 220); ctx.lineTo(mx + 400, groundY()); ctx.fill();
+  }
+  // bulutlar
+  ctx.fillStyle = 'rgba(255,255,255,0.9)';
+  for (const c of clouds) {
+    const cx = c.x - cameraX * 0.5;
+    if (cx < -150 || cx > W + 150) continue;
+    ctx.beginPath();
+    ctx.arc(cx, c.y, 30 * c.s, 0, Math.PI * 2);
+    ctx.arc(cx + 35 * c.s, c.y - 10 * c.s, 36 * c.s, 0, Math.PI * 2);
+    ctx.arc(cx + 70 * c.s, c.y, 28 * c.s, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // zemin
+  ctx.fillStyle = '#5cb85c'; ctx.fillRect(0, groundY(), W, 24);
+  ctx.fillStyle = '#8b5a2b'; ctx.fillRect(0, groundY() + 24, W, GROUND);
+
+  // platformlar
+  for (const [px, ph, pw] of platforms) {
+    const x = px - cameraX, y = groundY() - ph;
+    if (x > W || x + pw < 0) continue;
+    ctx.fillStyle = '#8b5a2b'; ctx.fillRect(x, y, pw, 26);
+    ctx.fillStyle = '#5cb85c'; ctx.fillRect(x, y, pw, 10);
+  }
+
+  // bitiş bayrağı
+  const fx = WORLD_W - 120 - cameraX;
+  ctx.fillStyle = '#555'; ctx.fillRect(fx, groundY() - 200, 8, 200);
+  ctx.fillStyle = '#ff4d4d';
+  ctx.beginPath(); ctx.moveTo(fx + 8, groundY() - 200); ctx.lineTo(fx + 80, groundY() - 175); ctx.lineTo(fx + 8, groundY() - 150); ctx.fill();
+
+  // şimşekler
+  for (const b of bolts) {
+    if (b.got) continue;
+    const x = b.x - cameraX;
+    if (x < -40 || x > W + 40) continue;
+    drawBolt(x, groundY() - b.h + Math.sin(t * 4 + b.x) * 6, 1.2);
+  }
+
+  drawHero();
+
+  // skor
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  ctx.beginPath(); ctx.roundRect(16, 16, 150, 56, 16); ctx.fill();
+  drawBolt(48, 44, 1);
+  ctx.fillStyle = 'white'; ctx.font = 'bold 32px sans-serif'; ctx.textBaseline = 'middle';
+  ctx.fillText(score, 80, 46);
+
+  // bitiş mesajı
+  if (hero.x > WORLD_W - 200) {
+    ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.fillRect(0, H / 2 - 60, W, 120);
+    ctx.fillStyle = '#ffd93b'; ctx.font = 'bold 48px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('Bravo! ⚡ ' + score, W / 2, H / 2);
+    ctx.textAlign = 'left';
+  }
+}
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min(0.033, (now - last) / 1000);
+  last = now; t += dt;
+  update(dt); draw();
+  requestAnimationFrame(loop);
+}
+hero.y = groundY() - hero.h;
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
