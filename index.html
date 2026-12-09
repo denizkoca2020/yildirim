@@ -7,249 +7,418 @@
 <title>Yıldırım</title>
 <style>
   html, body {
-    margin: 0; padding: 0; height: 100%; overflow: hidden;
-    background: #1b2a4a; touch-action: none;
-    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+    margin: 0; padding: 0; height: 100%; overflow: hidden; background: #87c5ff;
+    touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
     font-family: -apple-system, "Segoe UI", Roboto, sans-serif;
   }
-  canvas { display: block; width: 100vw; height: 100vh; }
+  canvas { display: block; }
+  #hud {
+    position: fixed; top: 14px; left: 14px; padding: 10px 16px; border-radius: 16px;
+    background: rgba(0,0,0,0.4); color: white; font-size: 26px; font-weight: bold; line-height: 1.4;
+    pointer-events: none;
+  }
+  #msg {
+    position: fixed; top: 16px; left: 50%; transform: translateX(-50%);
+    padding: 14px 26px; border-radius: 18px; background: rgba(0,0,0,0.55);
+    color: #ffd93b; font-size: 34px; font-weight: bold; text-align: center;
+    pointer-events: none; opacity: 0; transition: opacity 0.3s;
+  }
+  #stick {
+    position: fixed; left: 30px; bottom: 30px; width: 170px; height: 170px; border-radius: 50%;
+    background: rgba(255,255,255,0.22); border: 3px solid rgba(255,255,255,0.6); touch-action: none;
+  }
+  #knob {
+    position: absolute; left: 50%; top: 50%; width: 76px; height: 76px; margin: -38px 0 0 -38px;
+    border-radius: 50%; background: rgba(255,255,255,0.75); pointer-events: none;
+  }
   .btn {
-    position: fixed; bottom: 24px; width: 96px; height: 96px; border-radius: 50%;
-    background: rgba(255,255,255,0.28); border: 3px solid rgba(255,255,255,0.7);
-    color: white; font-size: 44px; display: flex; align-items: center; justify-content: center;
-    touch-action: none;
+    position: fixed; border-radius: 50%; background: rgba(255,255,255,0.28);
+    border: 3px solid rgba(255,255,255,0.7); color: white; display: flex;
+    align-items: center; justify-content: center; touch-action: none;
   }
   .btn.on { background: rgba(255,220,60,0.6); }
-  #left { left: 24px; }
-  #right { left: 136px; }
-  #jump { right: 24px; width: 112px; height: 112px; }
+  #attack { right: 30px; bottom: 40px; width: 124px; height: 124px; font-size: 58px; }
+  #jump { right: 170px; bottom: 30px; width: 92px; height: 92px; font-size: 42px; }
 </style>
+<script type="importmap">{ "imports": { "three": "./lib/three.module.js" } }</script>
 </head>
 <body>
-<canvas id="c"></canvas>
-<div class="btn" id="left">◀</div>
-<div class="btn" id="right">▶</div>
+<div id="hud"></div>
+<div id="msg"></div>
+<div id="stick"><div id="knob"></div></div>
 <div class="btn" id="jump">⬆</div>
-<script>
-const canvas = document.getElementById('c');
-const ctx = canvas.getContext('2d');
-let W = 0, H = 0, DPR = 1;
-function resize() {
-  DPR = window.devicePixelRatio || 1;
-  W = window.innerWidth; H = window.innerHeight;
-  canvas.width = W * DPR; canvas.height = H * DPR;
-  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+<div class="btn" id="attack">⚔️</div>
+<script type="module">
+import * as THREE from 'three';
+
+// ================= SAHNE =================
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x87c5ff);
+scene.fog = new THREE.Fog(0x87c5ff, 45, 110);
+
+const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 300);
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0x5a8f3a, 1.4));
+const sun = new THREE.DirectionalLight(0xffffff, 1.8);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, near: 1, far: 100 });
+scene.add(sun, sun.target);
+
+const mat = c => new THREE.MeshLambertMaterial({ color: c });
+function box(w, h, d, color, x = 0, y = 0, z = 0, parent = scene) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(color));
+  m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true;
+  parent.add(m); return m;
 }
-window.addEventListener('resize', resize);
-resize();
 
-// ---- Dünya ----
-const WORLD_W = 6000;
-const GROUND = 120;            // zeminin ekranın altından yüksekliği
-const groundY = () => H - GROUND;
+// ================= DÜNYA =================
+const MAP = 95;
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(MAP * 2 + 40, MAP * 2 + 40), mat(0x6cc04a));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
 
-// platformlar: x, zeminden yükseklik, genişlik
-const platforms = [
-  [500, 140, 220], [850, 240, 180], [1250, 160, 260], [1700, 280, 200],
-  [2100, 180, 240], [2500, 320, 160], [2850, 200, 300], [3350, 150, 200],
-  [3700, 260, 220], [4100, 360, 180], [4500, 220, 260], [5000, 160, 240],
-  [5400, 280, 200]
-];
+const boxes = [];   // engeller (kutu): {x1,x2,z1,z2}
+const circles = []; // engeller (daire): {x,z,r}
 
-// toplanacak şimşekler
-const bolts = [];
-function makeBolts() {
-  bolts.length = 0;
-  for (let x = 300; x < WORLD_W - 200; x += 260) bolts.push({ x, h: 60, got: false });
-  for (const p of platforms) bolts.push({ x: p[0] + p[2] / 2, h: p[1] + 60, got: false });
+// --- EV ---
+const HOUSE = { x: 0, z: 0, s: 10, wall: 0.5, h: 4, door: 3 };
+const house = new THREE.Group(); scene.add(house);
+box(HOUSE.s, 0.1, HOUSE.s, 0xc8955a, 0, 0.05, 0, house); // tahta zemin
+const frontMat = new THREE.MeshLambertMaterial({ color: 0xf2e3c6, transparent: true });
+function wall(x1, z1, x2, z2, front = false) {
+  const w = Math.abs(x2 - x1) || HOUSE.wall, d = Math.abs(z2 - z1) || HOUSE.wall;
+  const m = box(w, HOUSE.h, d, 0xf2e3c6, (x1 + x2) / 2, HOUSE.h / 2, (z1 + z2) / 2, house);
+  if (front) m.material = frontMat;
+  boxes.push({ x1: (x1 + x2) / 2 - w / 2, x2: (x1 + x2) / 2 + w / 2, z1: (z1 + z2) / 2 - d / 2, z2: (z1 + z2) / 2 + d / 2 });
 }
-makeBolts();
+const hs = HOUSE.s / 2;
+wall(-hs, -hs, hs, -hs);                       // arka duvar
+wall(-hs, -hs, -hs, hs);                       // sol duvar
+wall(hs, -hs, hs, hs);                         // sağ duvar
+wall(-hs, hs, -HOUSE.door / 2, hs, true);      // ön duvar sol
+wall(HOUSE.door / 2, hs, hs, hs, true);        // ön duvar sağ
+const roof = new THREE.Mesh(new THREE.ConeGeometry(HOUSE.s * 0.82, 3.5, 4), new THREE.MeshLambertMaterial({ color: 0xc0392b, transparent: true }));
+roof.rotation.y = Math.PI / 4; roof.position.y = HOUSE.h + 1.75; roof.castShadow = true; house.add(roof);
+// yatak ve masa
+box(2, 0.6, 3.4, 0x3b5bdb, -3.2, 0.3, -2.8, house);
+box(2, 0.3, 0.8, 0xffffff, -3.2, 0.75, -4, house);
+box(2.2, 1, 1.2, 0x8b5a2b, 2.6, 0.5, -3.6, house);
 
-const clouds = [];
-for (let i = 0; i < 40; i++) clouds.push({ x: Math.random() * WORLD_W, y: 40 + Math.random() * 180, s: 0.6 + Math.random() * 0.8 });
+// --- KILIÇ ---
+function makeSword() {
+  const g = new THREE.Group();
+  const blade = box(0.18, 1.5, 0.06, 0xdfe6ee, 0, 0.95, 0, g);
+  blade.material = new THREE.MeshPhongMaterial({ color: 0xdfe6ee, shininess: 120, emissive: 0x223344 });
+  box(0.6, 0.12, 0.16, 0xf5c542, 0, 0.18, 0, g);
+  box(0.12, 0.4, 0.12, 0x6b3e1f, 0, -0.05, 0, g);
+  box(0.18, 0.12, 0.18, 0xf5c542, 0, -0.28, 0, g);
+  return g;
+}
+const sword = makeSword();
+sword.position.set(2.6, 1.45, -3.6); sword.scale.setScalar(1.3);
+house.add(sword);
+const swordGlow = new THREE.PointLight(0xffe066, 3, 5); swordGlow.position.set(2.6, 2, -3.6); house.add(swordGlow);
 
-// ---- Kahraman ----
-const hero = { x: 100, y: 0, vx: 0, vy: 0, w: 50, h: 60, onGround: false, face: 1 };
-let score = 0;
-let cameraX = 0;
-let t = 0;
+// --- AĞAÇLAR VE KAYALAR ---
+function rand(a, b) { return a + Math.random() * (b - a); }
+function farFromHouse(x, z, d) { return Math.hypot(x, z - 3) > d; }
+for (let i = 0; i < 120; i++) {
+  const x = rand(-MAP, MAP), z = rand(-MAP, MAP);
+  if (!farFromHouse(x, z, 14)) continue;
+  const t = new THREE.Group(); t.position.set(x, 0, z); scene.add(t);
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.45, 2.4), mat(0x7a4b25));
+  trunk.position.y = 1.2; trunk.castShadow = true; t.add(trunk);
+  const leaves = new THREE.Mesh(new THREE.ConeGeometry(rand(1.6, 2.4), rand(3, 4.5), 7), mat(i % 3 ? 0x2e8b3d : 0x3fa34d));
+  leaves.position.y = 4; leaves.castShadow = true; t.add(leaves);
+  circles.push({ x, z, r: 0.7 });
+}
+for (let i = 0; i < 40; i++) {
+  const x = rand(-MAP, MAP), z = rand(-MAP, MAP);
+  if (!farFromHouse(x, z, 12)) continue;
+  const r = rand(0.6, 1.4);
+  const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(r), mat(0x9a9a9a));
+  rock.position.set(x, r * 0.5, z); rock.castShadow = true; rock.receiveShadow = true; scene.add(rock);
+  circles.push({ x, z, r: r * 0.9 });
+}
+// harita kenarında çit
+for (let i = -MAP; i <= MAP; i += 4) {
+  for (const [x, z] of [[i, -MAP - 1], [i, MAP + 1], [-MAP - 1, i], [MAP + 1, i]]) box(0.4, 1.2, 0.4, 0x8b5a2b, x, 0.6, z);
+}
 
-// ---- Kontroller ----
-const keys = { left: false, right: false, jump: false };
-function bindBtn(id, key) {
+// ================= KAHRAMAN =================
+const hero = {
+  g: new THREE.Group(), vy: 0, y: 0, hearts: 5, maxHearts: 5, hurt: 0,
+  hasSword: false, swing: 0, cooldown: 0, kills: 0, walk: 0
+};
+const H = hero.g; scene.add(H); H.position.set(0, 0, 3);
+const legL = box(0.35, 0.8, 0.35, 0x2c3e8f, -0.22, 0.4, 0, H);
+const legR = box(0.35, 0.8, 0.35, 0x2c3e8f, 0.22, 0.4, 0, H);
+box(0.9, 1.0, 0.5, 0x3b5bdb, 0, 1.3, 0, H);                 // gövde
+box(0.3, 0.3, 0.05, 0xffd93b, 0, 1.4, 0.26, H);             // göğüste şimşek
+const head = box(0.7, 0.7, 0.7, 0xf2c79b, 0, 2.15, 0, H);
+box(0.74, 0.22, 0.74, 0x5a3a1a, 0, 2.45, 0, H);             // saç
+box(0.12, 0.12, 0.05, 0x111111, -0.16, 2.2, 0.36, H);       // gözler
+box(0.12, 0.12, 0.05, 0x111111, 0.16, 2.2, 0.36, H);
+const armL = new THREE.Group(); armL.position.set(-0.6, 1.75, 0); H.add(armL);
+box(0.28, 0.85, 0.28, 0xf2c79b, 0, -0.4, 0, armL);
+const armR = new THREE.Group(); armR.position.set(0.6, 1.75, 0); H.add(armR);
+box(0.28, 0.85, 0.28, 0xf2c79b, 0, -0.4, 0, armR);
+
+// ================= CANAVARLAR =================
+const enemies = [];
+function spawnEnemy() {
+  let x, z;
+  do { x = rand(-MAP + 5, MAP - 5); z = rand(-MAP + 5, MAP - 5); }
+  while (Math.hypot(x - H.position.x, z - H.position.z) < 25 || !farFromHouse(x, z, 16));
+  const g = new THREE.Group(); g.position.set(x, 0, z); scene.add(g);
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.8, 16, 12), new THREE.MeshLambertMaterial({ color: 0x8e44ad }));
+  body.scale.y = 0.8; body.position.y = 0.65; body.castShadow = true; g.add(body);
+  for (const sx of [-0.28, 0.28]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), mat(0xffffff));
+    eye.position.set(sx, 0.85, 0.62); g.add(eye);
+    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), mat(0x111111));
+    pupil.position.set(sx, 0.85, 0.77); g.add(pupil);
+  }
+  for (const sx of [-0.35, 0.35]) {           // boynuzlar
+    const horn = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.4, 6), mat(0xf5c542));
+    horn.position.set(sx, 1.25, 0); g.add(horn);
+  }
+  enemies.push({ g, body, hp: 3, flash: 0, kx: 0, kz: 0, wx: rand(-1, 1), wz: rand(-1, 1), wt: 0, hop: rand(0, 6) });
+}
+for (let i = 0; i < 10; i++) spawnEnemy();
+
+// patlama parçacıkları
+const puffs = [];
+function poof(x, z, color) {
+  for (let i = 0; i < 14; i++) {
+    const p = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.25, 0.25), mat(color));
+    p.position.set(x, 0.8, z); scene.add(p);
+    puffs.push({ m: p, vx: rand(-4, 4), vy: rand(3, 7), vz: rand(-4, 4), life: 0.8 });
+  }
+}
+
+// ================= KONTROLLER =================
+const input = { x: 0, z: 0, jump: false, attack: false };
+const keys = {};
+window.addEventListener('keydown', e => { keys[e.key.toLowerCase()] = true; if (e.key === ' ') input.attack = true; });
+window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+document.addEventListener('gesturestart', e => e.preventDefault());
+
+const stick = document.getElementById('stick'), knob = document.getElementById('knob');
+let stickId = null, sx = 0, sz = 0;
+function stickMove(cx, cy) {
+  const r = stick.getBoundingClientRect();
+  let dx = cx - (r.left + r.width / 2), dy = cy - (r.top + r.height / 2);
+  const max = r.width / 2, len = Math.hypot(dx, dy);
+  if (len > max) { dx *= max / len; dy *= max / len; }
+  knob.style.transform = `translate(${dx}px, ${dy}px)`;
+  sx = dx / max; sz = dy / max;
+}
+function stickEnd() { stickId = null; sx = sz = 0; knob.style.transform = ''; }
+stick.addEventListener('touchstart', e => { e.preventDefault(); const t = e.changedTouches[0]; stickId = t.identifier; stickMove(t.clientX, t.clientY); }, { passive: false });
+stick.addEventListener('touchmove', e => { e.preventDefault(); for (const t of e.changedTouches) if (t.identifier === stickId) stickMove(t.clientX, t.clientY); }, { passive: false });
+stick.addEventListener('touchend', e => { for (const t of e.changedTouches) if (t.identifier === stickId) stickEnd(); });
+stick.addEventListener('touchcancel', stickEnd);
+let mouseStick = false;
+stick.addEventListener('mousedown', e => { mouseStick = true; stickMove(e.clientX, e.clientY); });
+window.addEventListener('mousemove', e => { if (mouseStick) stickMove(e.clientX, e.clientY); });
+window.addEventListener('mouseup', () => { if (mouseStick) { mouseStick = false; stickEnd(); } });
+
+function bindBtn(id, fn) {
   const el = document.getElementById(id);
-  const on = e => { e.preventDefault(); keys[key] = true; el.classList.add('on'); };
-  const off = e => { e.preventDefault(); keys[key] = false; el.classList.remove('on'); };
+  const on = e => { e.preventDefault(); el.classList.add('on'); fn(true); };
+  const off = e => { e.preventDefault(); el.classList.remove('on'); fn(false); };
   el.addEventListener('touchstart', on, { passive: false });
   el.addEventListener('touchend', off, { passive: false });
   el.addEventListener('touchcancel', off, { passive: false });
-  el.addEventListener('mousedown', on);
-  el.addEventListener('mouseup', off);
-  el.addEventListener('mouseleave', off);
+  el.addEventListener('mousedown', on); el.addEventListener('mouseup', off);
 }
-bindBtn('left', 'left'); bindBtn('right', 'right'); bindBtn('jump', 'jump');
-window.addEventListener('keydown', e => {
-  if (e.key === 'ArrowLeft') keys.left = true;
-  if (e.key === 'ArrowRight') keys.right = true;
-  if (e.key === 'ArrowUp' || e.key === ' ') keys.jump = true;
-});
-window.addEventListener('keyup', e => {
-  if (e.key === 'ArrowLeft') keys.left = false;
-  if (e.key === 'ArrowRight') keys.right = false;
-  if (e.key === 'ArrowUp' || e.key === ' ') keys.jump = false;
-});
-document.addEventListener('gesturestart', e => e.preventDefault());
+bindBtn('attack', v => { if (v) input.attack = true; });
+bindBtn('jump', v => { input.jump = v; });
 
-// ---- Fizik ----
+// ================= MESAJ / HUD =================
+const msgEl = document.getElementById('msg'), hudEl = document.getElementById('hud');
+let msgTimer = 0;
+function say(text, sec = 2.5) { msgEl.textContent = text; msgEl.style.opacity = 1; msgTimer = sec; }
+function hud() {
+  hudEl.innerHTML = '❤️'.repeat(hero.hearts) + '🖤'.repeat(hero.maxHearts - hero.hearts) +
+    '<br>' + (hero.hasSword ? '🗡️ Kılıç var' : '🗡️ Kılıç yok') + '<br>👾 ' + hero.kills;
+}
+hud();
+say('Evdeki kılıcı al! 🗡️', 4);
+
+// ================= ÇARPIŞMA =================
+function collide(p, r) {
+  for (const b of boxes) {
+    const cx = Math.max(b.x1, Math.min(p.x, b.x2)), cz = Math.max(b.z1, Math.min(p.z, b.z2));
+    const dx = p.x - cx, dz = p.z - cz, d = Math.hypot(dx, dz);
+    if (d < r) {
+      if (d > 0.0001) { p.x = cx + dx / d * r; p.z = cz + dz / d * r; }
+      else { p.z = (p.z < (b.z1 + b.z2) / 2) ? b.z1 - r : b.z2 + r; }
+    }
+  }
+  for (const c of circles) {
+    const dx = p.x - c.x, dz = p.z - c.z, d = Math.hypot(dx, dz), min = c.r + r;
+    if (d < min && d > 0.0001) { p.x = c.x + dx / d * min; p.z = c.z + dz / d * min; }
+  }
+  p.x = Math.max(-MAP, Math.min(MAP, p.x)); p.z = Math.max(-MAP, Math.min(MAP, p.z));
+}
+
+// ================= OYUN DÖNGÜSÜ =================
+const clock = new THREE.Clock();
+let spawnTimer = 0;
+const camOffset = new THREE.Vector3(0, 13, 13);
+
 function update(dt) {
-  const SPEED = 380, JUMP = 820, GRAV = 2000;
-  hero.vx = 0;
-  if (keys.left) { hero.vx = -SPEED; hero.face = -1; }
-  if (keys.right) { hero.vx = SPEED; hero.face = 1; }
-  if (keys.jump && hero.onGround) { hero.vy = -JUMP; hero.onGround = false; }
-  hero.vy += GRAV * dt;
+  // --- hareket ---
+  let mx = sx, mz = sz;
+  if (keys['a'] || keys['arrowleft']) mx -= 1;
+  if (keys['d'] || keys['arrowright']) mx += 1;
+  if (keys['w'] || keys['arrowup']) mz -= 1;
+  if (keys['s'] || keys['arrowdown']) mz += 1;
+  const len = Math.hypot(mx, mz);
+  if (len > 1) { mx /= len; mz /= len; }
+  const SPEED = 7;
+  const P = H.position;
+  if (len > 0.1) {
+    P.x += mx * SPEED * dt; P.z += mz * SPEED * dt;
+    const target = Math.atan2(mx, mz);
+    let diff = target - H.rotation.y;
+    diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+    H.rotation.y += diff * Math.min(1, dt * 14);
+    hero.walk += dt * 12;
+  } else hero.walk = 0;
+  collide(P, 0.55);
 
-  const prevBottom = hero.y + hero.h;
-  hero.x += hero.vx * dt;
-  hero.y += hero.vy * dt;
-  hero.x = Math.max(0, Math.min(WORLD_W - hero.w, hero.x));
+  // --- zıplama ---
+  if ((input.jump || keys['shift']) && hero.y <= 0) hero.vy = 9;
+  hero.vy -= 25 * dt; hero.y += hero.vy * dt;
+  if (hero.y < 0) { hero.y = 0; hero.vy = 0; }
+  P.y = hero.y;
 
-  hero.onGround = false;
-  // zemin
-  if (hero.y + hero.h >= groundY()) { hero.y = groundY() - hero.h; hero.vy = 0; hero.onGround = true; }
-  // platformlar (sadece yukarıdan basılır)
-  for (const [px, ph, pw] of platforms) {
-    const top = groundY() - ph;
-    if (hero.vy >= 0 && prevBottom <= top + 1 && hero.y + hero.h >= top &&
-        hero.x + hero.w > px && hero.x < px + pw) {
-      hero.y = top - hero.h; hero.vy = 0; hero.onGround = true;
+  // --- yürüme animasyonu ---
+  const s = Math.sin(hero.walk) * 0.6;
+  legL.rotation.x = s; legR.rotation.x = -s; armL.rotation.x = -s;
+  if (hero.swing <= 0) armR.rotation.x = s;
+
+  // --- kılıcı alma ---
+  if (!hero.hasSword && Math.hypot(P.x - 2.6, P.z + 3.6) < 2) {
+    hero.hasSword = true;
+    house.remove(sword); house.remove(swordGlow);
+    armR.add(sword);
+    sword.scale.setScalar(1); sword.position.set(0, -0.8, 0.15); sword.rotation.set(Math.PI / 2, 0, 0);
+    say('Kılıcı aldın! ⚔️ Şimdi canavarları bul!', 3); hud();
+  }
+
+  // --- saldırı ---
+  hero.cooldown -= dt;
+  if (input.attack) {
+    input.attack = false;
+    if (!hero.hasSword) say('Önce evdeki kılıcı al! 🏠');
+    else if (hero.cooldown <= 0) {
+      hero.swing = 0.3; hero.cooldown = 0.35;
+      const fx = Math.sin(H.rotation.y), fz = Math.cos(H.rotation.y);
+      for (const e of enemies) {
+        const dx = e.g.position.x - P.x, dz = e.g.position.z - P.z, d = Math.hypot(dx, dz);
+        if (d < 2.8 && (dx * fx + dz * fz) / (d || 1) > 0.2) {
+          e.hp--; e.flash = 0.2; e.kx = dx / d * 14; e.kz = dz / d * 14;
+        }
+      }
     }
   }
-  // şimşek toplama
-  for (const b of bolts) {
-    if (b.got) continue;
-    const by = groundY() - b.h;
-    if (Math.abs(hero.x + hero.w / 2 - b.x) < 40 && Math.abs(hero.y + hero.h / 2 - by) < 50) {
-      b.got = true; score++;
+  if (hero.swing > 0) {
+    hero.swing -= dt;
+    armR.rotation.x = -2.2 + (0.3 - hero.swing) / 0.3 * 3.2;
+  }
+
+  // --- canavarlar ---
+  hero.hurt -= dt;
+  for (let i = enemies.length - 1; i >= 0; i--) {
+    const e = enemies[i], G = e.g.position;
+    if (e.hp <= 0) {
+      poof(G.x, G.z, 0x8e44ad); scene.remove(e.g); enemies.splice(i, 1);
+      hero.kills++; hud();
+      if (hero.kills % 5 === 0) say('Harika! ' + hero.kills + ' canavar! 🏆');
+      continue;
+    }
+    const dx = P.x - G.x, dz = P.z - G.z, d = Math.hypot(dx, dz);
+    let vx = 0, vz = 0;
+    if (d < 14) { vx = dx / d * 3.2; vz = dz / d * 3.2; }
+    else {
+      e.wt -= dt;
+      if (e.wt <= 0) { e.wx = rand(-1, 1); e.wz = rand(-1, 1); e.wt = rand(1, 3); }
+      vx = e.wx * 1.5; vz = e.wz * 1.5;
+    }
+    G.x += (vx + e.kx) * dt; G.z += (vz + e.kz) * dt;
+    e.kx *= Math.pow(0.02, dt); e.kz *= Math.pow(0.02, dt);
+    collide(G, 0.8);
+    e.g.rotation.y = Math.atan2(vx, vz);
+    e.hop += dt * 8;
+    e.body.position.y = 0.65 + Math.abs(Math.sin(e.hop)) * 0.35;
+    e.body.scale.y = 0.8 - Math.abs(Math.sin(e.hop)) * 0.1;
+    e.flash -= dt;
+    e.body.material.color.set(e.flash > 0 ? 0xffffff : 0x8e44ad);
+    // kahramana çarpma
+    if (d < 1.3 && hero.hurt <= 0 && hero.y < 1) {
+      hero.hearts--; hero.hurt = 1.2; hud();
+      P.x += dx / d * 2; P.z += dz / d * 2; collide(P, 0.55);
+      if (hero.hearts <= 0) {
+        say('Canavarlar seni yendi! Evde tekrar başla 🏠', 3);
+        hero.hearts = hero.maxHearts; P.set(0, 0, 2); hud();
+      }
     }
   }
-  // kamera kahramanı takip eder
-  const target = hero.x + hero.w / 2 - W / 2;
-  cameraX += (target - cameraX) * Math.min(1, dt * 8);
-  cameraX = Math.max(0, Math.min(WORLD_W - W, cameraX));
-}
+  // yanıp sönme (canı yanınca)
+  H.visible = hero.hurt > 0 ? Math.floor(hero.hurt * 12) % 2 === 0 : true;
 
-// ---- Çizim ----
-function drawBolt(x, y, s) {
-  ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
-  ctx.beginPath();
-  ctx.moveTo(4, -22); ctx.lineTo(-10, 2); ctx.lineTo(0, 2);
-  ctx.lineTo(-4, 22); ctx.lineTo(12, -4); ctx.lineTo(2, -4); ctx.closePath();
-  ctx.fillStyle = '#ffd93b'; ctx.fill();
-  ctx.lineWidth = 2.5; ctx.strokeStyle = '#e08a00'; ctx.stroke();
-  ctx.restore();
-}
+  // yeni canavarlar
+  spawnTimer -= dt;
+  if (spawnTimer <= 0 && enemies.length < 10) { spawnEnemy(); spawnTimer = 5; }
 
-function drawHero() {
-  const x = hero.x - cameraX, y = hero.y;
-  const run = hero.onGround && hero.vx !== 0 ? Math.sin(t * 18) * 6 : 0;
-  ctx.save();
-  ctx.translate(x + hero.w / 2, y + hero.h / 2);
-  ctx.scale(hero.face, 1);
-  // bacaklar
-  ctx.fillStyle = '#2c3e8f';
-  ctx.fillRect(-14 + run * 0.5, 18, 10, 14);
-  ctx.fillRect(4 - run * 0.5, 18, 10, 14);
-  // gövde
-  ctx.fillStyle = '#3b5bdb';
-  ctx.beginPath(); ctx.roundRect(-22, -30, 44, 52, 14); ctx.fill();
-  // göğüste şimşek
-  drawBolt(0, 2, 0.6);
-  // yüz
-  ctx.fillStyle = 'white';
-  ctx.beginPath(); ctx.arc(9, -16, 6, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#111';
-  ctx.beginPath(); ctx.arc(11, -16, 3, 0, Math.PI * 2); ctx.fill();
-  ctx.restore();
-}
-
-function draw() {
-  // gökyüzü
-  const g = ctx.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0, '#5aa9ff'); g.addColorStop(1, '#c9e8ff');
-  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-
-  // uzak dağlar (yavaş kayar)
-  ctx.fillStyle = '#8fb3d9';
-  for (let i = -1; i < WORLD_W / 400 + 2; i++) {
-    const mx = i * 400 - cameraX * 0.3;
-    ctx.beginPath(); ctx.moveTo(mx, groundY()); ctx.lineTo(mx + 200, groundY() - 220); ctx.lineTo(mx + 400, groundY()); ctx.fill();
-  }
-  // bulutlar
-  ctx.fillStyle = 'rgba(255,255,255,0.9)';
-  for (const c of clouds) {
-    const cx = c.x - cameraX * 0.5;
-    if (cx < -150 || cx > W + 150) continue;
-    ctx.beginPath();
-    ctx.arc(cx, c.y, 30 * c.s, 0, Math.PI * 2);
-    ctx.arc(cx + 35 * c.s, c.y - 10 * c.s, 36 * c.s, 0, Math.PI * 2);
-    ctx.arc(cx + 70 * c.s, c.y, 28 * c.s, 0, Math.PI * 2);
-    ctx.fill();
+  // parçacıklar
+  for (let i = puffs.length - 1; i >= 0; i--) {
+    const p = puffs[i];
+    p.vy -= 20 * dt; p.m.position.x += p.vx * dt; p.m.position.y += p.vy * dt; p.m.position.z += p.vz * dt;
+    p.life -= dt; p.m.scale.setScalar(Math.max(0.01, p.life / 0.8));
+    if (p.life <= 0) { scene.remove(p.m); puffs.splice(i, 1); }
   }
 
-  // zemin
-  ctx.fillStyle = '#5cb85c'; ctx.fillRect(0, groundY(), W, 24);
-  ctx.fillStyle = '#8b5a2b'; ctx.fillRect(0, groundY() + 24, W, GROUND);
+  // ev içindeyken çatıyı şeffaf yap
+  const inside = Math.abs(P.x) < hs && Math.abs(P.z) < hs;
+  roof.material.opacity += ((inside ? 0.15 : 1) - roof.material.opacity) * Math.min(1, dt * 8);
+  frontMat.opacity = roof.material.opacity < 0.5 ? 0.3 : 1;
+  // kılıç masada dönerek parlasın
+  if (!hero.hasSword) sword.rotation.y += dt * 1.5;
 
-  // platformlar
-  for (const [px, ph, pw] of platforms) {
-    const x = px - cameraX, y = groundY() - ph;
-    if (x > W || x + pw < 0) continue;
-    ctx.fillStyle = '#8b5a2b'; ctx.fillRect(x, y, pw, 26);
-    ctx.fillStyle = '#5cb85c'; ctx.fillRect(x, y, pw, 10);
-  }
+  // kamera ve güneş kahramanı takip eder
+  const want = new THREE.Vector3(P.x, 0, P.z).add(camOffset);
+  camera.position.lerp(want, Math.min(1, dt * 5));
+  camera.lookAt(P.x, 1.2, P.z);
+  sun.position.set(P.x + 20, 40, P.z + 10); sun.target.position.set(P.x, 0, P.z);
 
-  // bitiş bayrağı
-  const fx = WORLD_W - 120 - cameraX;
-  ctx.fillStyle = '#555'; ctx.fillRect(fx, groundY() - 200, 8, 200);
-  ctx.fillStyle = '#ff4d4d';
-  ctx.beginPath(); ctx.moveTo(fx + 8, groundY() - 200); ctx.lineTo(fx + 80, groundY() - 175); ctx.lineTo(fx + 8, groundY() - 150); ctx.fill();
-
-  // şimşekler
-  for (const b of bolts) {
-    if (b.got) continue;
-    const x = b.x - cameraX;
-    if (x < -40 || x > W + 40) continue;
-    drawBolt(x, groundY() - b.h + Math.sin(t * 4 + b.x) * 6, 1.2);
-  }
-
-  drawHero();
-
-  // skor
-  ctx.fillStyle = 'rgba(0,0,0,0.35)';
-  ctx.beginPath(); ctx.roundRect(16, 16, 150, 56, 16); ctx.fill();
-  drawBolt(48, 44, 1);
-  ctx.fillStyle = 'white'; ctx.font = 'bold 32px sans-serif'; ctx.textBaseline = 'middle';
-  ctx.fillText(score, 80, 46);
-
-  // bitiş mesajı
-  if (hero.x > WORLD_W - 200) {
-    ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.fillRect(0, H / 2 - 60, W, 120);
-    ctx.fillStyle = '#ffd93b'; ctx.font = 'bold 48px sans-serif'; ctx.textAlign = 'center';
-    ctx.fillText('Bravo! ⚡ ' + score, W / 2, H / 2);
-    ctx.textAlign = 'left';
-  }
+  // mesaj
+  if (msgTimer > 0) { msgTimer -= dt; if (msgTimer <= 0) msgEl.style.opacity = 0; }
 }
 
-let last = performance.now();
-function loop(now) {
-  const dt = Math.min(0.033, (now - last) / 1000);
-  last = now; t += dt;
-  update(dt); draw();
-  requestAnimationFrame(loop);
-}
-hero.y = groundY() - hero.h;
-requestAnimationFrame(loop);
+camera.position.copy(H.position).add(camOffset);
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(0.05, clock.getDelta());
+  update(dt);
+  renderer.render(scene, camera);
+});
+window.__game = { hero, enemies, H };
 </script>
 </body>
 </html>
