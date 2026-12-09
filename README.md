@@ -1,6 +1,6 @@
 # Yıldırım
 
-3 boyutlu macera oyunu: evdeki kılıcı al, dışarıdaki canavarlarla savaş.
+3 boyutlu macera oyunu: evdeki kılıcı al, kılıçlı kötü askerlerle savaş.
 
 Oyna: https://denizkoca2020.github.io/yildirim/
 

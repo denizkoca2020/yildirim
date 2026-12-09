@@ -176,28 +176,34 @@ box(0.28, 0.85, 0.28, 0xf2c79b, 0, -0.4, 0, armL);
 const armR = new THREE.Group(); armR.position.set(0.6, 1.75, 0); H.add(armR);
 box(0.28, 0.85, 0.28, 0xf2c79b, 0, -0.4, 0, armR);
 
-// ================= CANAVARLAR =================
+// ================= KILIÇLI ASKERLER =================
 const enemies = [];
 function spawnEnemy() {
   let x, z;
   do { x = rand(-MAP + 5, MAP - 5); z = rand(-MAP + 5, MAP - 5); }
   while (Math.hypot(x - H.position.x, z - H.position.z) < 25 || !farFromHouse(x, z, 16));
   const g = new THREE.Group(); g.position.set(x, 0, z); scene.add(g);
-  const body = new THREE.Mesh(new THREE.SphereGeometry(0.8, 16, 12), new THREE.MeshLambertMaterial({ color: 0x8e44ad }));
-  body.scale.y = 0.8; body.position.y = 0.65; body.castShadow = true; g.add(body);
-  for (const sx of [-0.28, 0.28]) {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), mat(0xffffff));
-    eye.position.set(sx, 0.85, 0.62); g.add(eye);
-    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), mat(0x111111));
-    pupil.position.set(sx, 0.85, 0.77); g.add(pupil);
-  }
-  for (const sx of [-0.35, 0.35]) {           // boynuzlar
-    const horn = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.4, 6), mat(0xf5c542));
-    horn.position.set(sx, 1.25, 0); g.add(horn);
-  }
-  enemies.push({ g, body, hp: 3, flash: 0, kx: 0, kz: 0, wx: rand(-1, 1), wz: rand(-1, 1), wt: 0, hop: rand(0, 6) });
+  const cloth = new THREE.MeshLambertMaterial({ color: 0xc0392b });
+  const lL = box(0.35, 0.8, 0.35, 0x333333, -0.22, 0.4, 0, g);
+  const lR = box(0.35, 0.8, 0.35, 0x333333, 0.22, 0.4, 0, g);
+  const torso = box(0.9, 1.0, 0.5, 0, 0, 1.3, 0, g); torso.material = cloth;
+  box(0.95, 0.15, 0.55, 0x5a3a1a, 0, 0.9, 0, g);                 // kemer
+  box(0.7, 0.7, 0.7, 0xf2c79b, 0, 2.15, 0, g);                    // kafa
+  box(0.8, 0.35, 0.8, 0x7f8c8d, 0, 2.5, 0, g);                    // miğfer
+  box(0.12, 0.3, 0.12, 0xc0392b, 0, 2.8, 0, g);                   // miğfer tüyü
+  box(0.12, 0.08, 0.05, 0x111111, -0.16, 2.2, 0.36, g);           // kızgın kaşlı gözler
+  box(0.12, 0.08, 0.05, 0x111111, 0.16, 2.2, 0.36, g);
+  box(0.2, 0.05, 0.05, 0x111111, -0.16, 2.32, 0.36, g).rotation.z = -0.4;
+  box(0.2, 0.05, 0.05, 0x111111, 0.16, 2.32, 0.36, g).rotation.z = 0.4;
+  const aL = new THREE.Group(); aL.position.set(-0.6, 1.75, 0); g.add(aL);
+  box(0.28, 0.85, 0.28, 0xc0392b, 0, -0.4, 0, aL).material = cloth;
+  const aR = new THREE.Group(); aR.position.set(0.6, 1.75, 0); g.add(aR);
+  box(0.28, 0.85, 0.28, 0xc0392b, 0, -0.4, 0, aR).material = cloth;
+  const es = makeSword(); es.scale.setScalar(0.85); es.position.set(0, -0.8, 0.15); es.rotation.set(Math.PI / 2, 0, 0); aR.add(es);
+  enemies.push({ g, cloth, lL, lR, aR, hp: 3, flash: 0, kx: 0, kz: 0, wx: rand(-1, 1), wz: rand(-1, 1), wt: 0,
+                 walk: 0, state: 'walk', timer: rand(0, 1) });
 }
-for (let i = 0; i < 10; i++) spawnEnemy();
+for (let i = 0; i < 8; i++) spawnEnemy();
 
 // patlama parçacıkları
 const puffs = [];
@@ -254,7 +260,7 @@ let msgTimer = 0;
 function say(text, sec = 2.5) { msgEl.textContent = text; msgEl.style.opacity = 1; msgTimer = sec; }
 function hud() {
   hudEl.innerHTML = '❤️'.repeat(hero.hearts) + '🖤'.repeat(hero.maxHearts - hero.hearts) +
-    '<br>' + (hero.hasSword ? '🗡️ Kılıç var' : '🗡️ Kılıç yok') + '<br>👾 ' + hero.kills;
+    '<br>' + (hero.hasSword ? '🗡️ Kılıç var' : '🗡️ Kılıç yok') + '<br>🏆 ' + hero.kills;
 }
 hud();
 say('Evdeki kılıcı al! 🗡️', 4);
@@ -319,7 +325,7 @@ function update(dt) {
     house.remove(sword); house.remove(swordGlow);
     armR.add(sword);
     sword.scale.setScalar(1); sword.position.set(0, -0.8, 0.15); sword.rotation.set(Math.PI / 2, 0, 0);
-    say('Kılıcı aldın! ⚔️ Şimdi canavarları bul!', 3); hud();
+    say('Kılıcı aldın! ⚔️ Kötü askerlere dikkat!', 3); hud();
   }
 
   // --- saldırı ---
@@ -333,7 +339,7 @@ function update(dt) {
       for (const e of enemies) {
         const dx = e.g.position.x - P.x, dz = e.g.position.z - P.z, d = Math.hypot(dx, dz);
         if (d < 2.8 && (dx * fx + dz * fz) / (d || 1) > 0.2) {
-          e.hp--; e.flash = 0.2; e.kx = dx / d * 14; e.kz = dz / d * 14;
+          e.hp--; e.flash = 0.2; e.kx = dx / d * 14; e.kz = dz / d * 14; e.state = 'walk'; e.timer = 0.8;
         }
       }
     }
@@ -343,49 +349,64 @@ function update(dt) {
     armR.rotation.x = -2.2 + (0.3 - hero.swing) / 0.3 * 3.2;
   }
 
-  // --- canavarlar ---
+  // --- kılıçlı askerler ---
   hero.hurt -= dt;
   for (let i = enemies.length - 1; i >= 0; i--) {
     const e = enemies[i], G = e.g.position;
     if (e.hp <= 0) {
-      poof(G.x, G.z, 0x8e44ad); scene.remove(e.g); enemies.splice(i, 1);
+      poof(G.x, G.z, 0xc0392b); scene.remove(e.g); enemies.splice(i, 1);
       hero.kills++; hud();
-      if (hero.kills % 5 === 0) say('Harika! ' + hero.kills + ' canavar! 🏆');
+      if (hero.kills % 5 === 0) say('Harika! ' + hero.kills + ' asker yendin! 🏆');
       continue;
     }
-    const dx = P.x - G.x, dz = P.z - G.z, d = Math.hypot(dx, dz);
+    const dx = P.x - G.x, dz = P.z - G.z, d = Math.hypot(dx, dz) || 0.001;
     let vx = 0, vz = 0;
-    if (d < 14) { vx = dx / d * 3.2; vz = dz / d * 3.2; }
-    else {
-      e.wt -= dt;
-      if (e.wt <= 0) { e.wx = rand(-1, 1); e.wz = rand(-1, 1); e.wt = rand(1, 3); }
-      vx = e.wx * 1.5; vz = e.wz * 1.5;
+    e.timer -= dt;
+    if (e.state === 'walk') {
+      if (d < 16) {
+        e.g.rotation.y = Math.atan2(dx, dz);
+        if (d > 1.9) { vx = dx / d * 3.4; vz = dz / d * 3.4; }
+        else if (e.timer <= 0) { e.state = 'raise'; e.timer = 0.55; }   // kılıcı kaldırır (kaçma şansı)
+      } else {
+        e.wt -= dt;
+        if (e.wt <= 0) { e.wx = rand(-1, 1); e.wz = rand(-1, 1); e.wt = rand(1, 3); }
+        vx = e.wx * 1.5; vz = e.wz * 1.5;
+        e.g.rotation.y = Math.atan2(vx, vz);
+      }
+      e.aR.rotation.x += (0 - e.aR.rotation.x) * Math.min(1, dt * 10);
+    } else if (e.state === 'raise') {
+      e.aR.rotation.x += (-2.6 - e.aR.rotation.x) * Math.min(1, dt * 10);
+      if (e.timer <= 0) { e.state = 'swing'; e.timer = 0.2; }
+    } else if (e.state === 'swing') {
+      e.aR.rotation.x = -2.6 + (0.2 - e.timer) / 0.2 * 3.4;
+      if (e.timer <= 0) {
+        const fx = Math.sin(e.g.rotation.y), fz = Math.cos(e.g.rotation.y);
+        if (d < 2.6 && (dx * fx + dz * fz) / d > 0.3 && hero.hurt <= 0 && hero.y < 1) {
+          hero.hearts--; hero.hurt = 1.2; hud();
+          P.x += dx / d * 2; P.z += dz / d * 2; collide(P, 0.55);
+          if (hero.hearts <= 0) {
+            say('Askerler seni yendi! Evde tekrar başla 🏠', 3);
+            hero.hearts = hero.maxHearts; P.set(0, 0, 2); hud();
+          }
+        }
+        e.state = 'walk'; e.timer = 1.0;
+      }
     }
     G.x += (vx + e.kx) * dt; G.z += (vz + e.kz) * dt;
     e.kx *= Math.pow(0.02, dt); e.kz *= Math.pow(0.02, dt);
-    collide(G, 0.8);
-    e.g.rotation.y = Math.atan2(vx, vz);
-    e.hop += dt * 8;
-    e.body.position.y = 0.65 + Math.abs(Math.sin(e.hop)) * 0.35;
-    e.body.scale.y = 0.8 - Math.abs(Math.sin(e.hop)) * 0.1;
+    collide(G, 0.55);
+    // yürüme animasyonu
+    if (Math.hypot(vx, vz) > 0.1) e.walk += dt * 10; else e.walk = 0;
+    const w = Math.sin(e.walk) * 0.6; e.lL.rotation.x = w; e.lR.rotation.x = -w;
     e.flash -= dt;
-    e.body.material.color.set(e.flash > 0 ? 0xffffff : 0x8e44ad);
-    // kahramana çarpma
-    if (d < 1.3 && hero.hurt <= 0 && hero.y < 1) {
-      hero.hearts--; hero.hurt = 1.2; hud();
-      P.x += dx / d * 2; P.z += dz / d * 2; collide(P, 0.55);
-      if (hero.hearts <= 0) {
-        say('Canavarlar seni yendi! Evde tekrar başla 🏠', 3);
-        hero.hearts = hero.maxHearts; P.set(0, 0, 2); hud();
-      }
-    }
+    e.cloth.color.set(e.flash > 0 ? 0xffffff : 0xc0392b);
   }
   // yanıp sönme (canı yanınca)
   H.visible = hero.hurt > 0 ? Math.floor(hero.hurt * 12) % 2 === 0 : true;
 
-  // yeni canavarlar
+  // yeni askerler
   spawnTimer -= dt;
-  if (spawnTimer <= 0 && enemies.length < 10) { spawnEnemy(); spawnTimer = 5; }
+  if (spawnTimer <= 0 && enemies.length < 8) { spawnEnemy(); spawnTimer = 5; }
 
   // parçacıklar
   for (let i = puffs.length - 1; i >= 0; i--) {
